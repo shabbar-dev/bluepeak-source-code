@@ -1,29 +1,43 @@
-name: Deploy to S3
+
+name: Deploy BluePeak Website to AWS
 
 on:
   push:
     branches:
       - main
 
+  workflow_dispatch:
+
+# Required for GitHub OIDC authentication
+permissions:
+  id-token: write
+  contents: read
+
 jobs:
   deploy:
+    name: Build and Deploy to AWS
     runs-on: ubuntu-latest
 
     steps:
+      # Step 1: Checkout source code
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # Step 2: Setup Node.js
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: 20
 
+      # Step 3: Setup pnpm
       - name: Setup pnpm
         run: npm install -g pnpm
 
+      # Step 4: Install dependencies
       - name: Install dependencies
         run: pnpm install
 
+      # Step 5: Build website
       - name: Build project
         env:
           VITE_API_URL: ${{ secrets.VITE_API_URL || vars.VITE_API_URL }}
@@ -31,13 +45,31 @@ jobs:
         run: |
           PORT=3000 BASE_PATH=/ pnpm --filter @workspace/bluepeak run build
 
+      # Step 6: Authenticate with AWS using OIDC
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: eu-north-1
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ap-south-2
+          role-session-name: GitHubBluePeakDeployment
 
+      # Step 7: Deploy website files to S3
       - name: Deploy to S3
         run: |
-          aws s3 sync artifacts/bluepeak/dist/public s3://bluepeakglobalexports.com --delete
+          aws s3 sync artifacts/bluepeak/dist/public \
+            s3://bluepeakglobalexports-com-531472035549-ap-south-2-an/ \
+            --delete
+
+      # Step 8: Invalidate CloudFront cache
+      - name: Invalidate CloudFront Cache
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id E10OQFIA14IHI7 \
+            --paths "/*"
+
+      # Step 9: Deployment summary
+      - name: Deployment completed
+        run: |
+          echo "BluePeak website deployment completed."
+          echo "S3 deployment successful."
+          echo "CloudFront invalidation requested."
